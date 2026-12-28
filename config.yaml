@@ -1,0 +1,14 @@
+# GridPulse V1 configuration.
+# Values below are taken directly from the reverse-engineered screenshots
+# (XAUUSD.ecn, step 1.36, tiers of 0.01/0.03/0.09 every 10 levels).
+# Copy this file to config.yaml and adjust before running.
+
+symbol: "XAUUSD"
+step_size: 1.36
+levels_per_side: 30          # 30 buy stops above, 30 sell stops below
+tier_width: 10                # lot size multiplies every 10 levels
+base_lot: 0.01
+tier_multiplier: 3.0
+profit_target_usd: 1.0        # close an individual filled position at this profit
+magic_number: 20260807
+trade_comment: "GridPulseV1"
