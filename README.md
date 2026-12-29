@@ -1,88 +1,70 @@
-# GridPulse V1
+<img src=".github/banner.svg" width="100%" alt="GridPulse: A pending-order grid bot for gold, with its risks written down first.">
 
-A faithful reconstruction of a reverse-engineered XAUUSD pending-order grid
-bot, built as a Python service against the official `MetaTrader5` package.
+# GridPulse
 
-## ⚠️ V1 risk disclosure — read before running with real money
+A grid places many small orders above and below the current price and closes each one at a small profit. GridPulse rebuilds a grid bot I observed trading XAUUSD, as a clean Python service that can be tested without a broker.
 
-V1 intentionally clones the **observed** strategy, including its weaknesses:
+> [!WARNING]
+> **This version keeps the original strategy's flaws on purpose.** It has no overall stop loss, no exposure cap, and lot sizes that triple every 10 levels. A strong trend can empty the account. Demo accounts only.
 
-- **No basket-level stop loss.** Losing positions are not force-closed.
-- **No max-exposure cap.** All 2×`levels_per_side` levels can be filled simultaneously.
-- **Geometric lot progression (0.01 → 0.03 → 0.09 → ...) with no ceiling.**
-  In a strong sustained trend, this grows exposure against price with no
-  built-in brake.
-- **Fixed spacing, no volatility adaptation.** Overtrades in choppy markets,
-  under-reacts in fast ones.
+## How it works
 
-These are known, deliberate scope decisions for V1 (see NFR-5 in the
-architecture notes), not oversights. V2 (Design C — ATR-adaptive spacing,
-capped tiers, basket stop loss) is the hardened version. **Do not run V1
-against a live account with capital you are not prepared to lose entirely
-in a strong trending move.**
-
-## Architecture
-
-```
-main.py                          # entry point, polling loop
-src/
-  config/
-    grid_config.py                # immutable, validated config
-    loader.py                     # YAML (params) + env vars (secrets)
-  domain/
-    grid_level.py                 # GridLevel entity, Direction/LevelState enums
-    spacing_calculator.py         # pure: level_index -> price
-    lot_sizer.py                  # pure: level_index -> lot size (tiered)
-  infrastructure/
-    mt5_client.py                 # IMT5Client interface + snapshot value objects
-    real_mt5_client.py            # wraps the MetaTrader5 package
-    mt5_order_repository.py       # GridLevel <-> MT5 order/position translation
-    state_store.py                # SQLite cache of grid state
-    logging_setup.py
-  application/
-    grid_engine.py                # orchestrates build / fill-detect / close / refill
-    reconciler.py                 # reconciles local state against live broker truth
-tests/
-  fakes/fake_mt5_client.py        # in-memory IMT5Client for deterministic tests
-  test_*.py                       # 37 tests, no live MT5 terminal required
+```mermaid
+flowchart LR
+  A[Config] --> B[Grid engine]
+  B --> C[Place orders<br/>30 above, 30 below]
+  C --> D[MetaTrader 5]
+  D --> E[Reconciler]
+  E <--> F[(SQLite state)]
+  E --> B
 ```
 
-**Why the `IMT5Client` seam exists:** the `MetaTrader5` package only runs on
-Windows next to a live terminal. Every trading rule in this project is
-tested through `FakeMT5Client` instead, so `pytest` runs anywhere, including
-in CI.
+1. Build a ladder of stop orders at fixed distances from the price.
+2. Close each filled position once it reaches its profit target.
+3. Place the order again at the **same price**, so the grid never chases the market.
 
-**State recovery model:** on every cycle (not just startup), `reconciler.py`
-compares the local SQLite cache against live MT5 orders/positions, matched
-by parsing `level_index` out of the order comment (`GridPulseV1:<index>`).
-The broker is always the source of truth — the local store only exists to
-remember which `level_index` a ticket belongs to, since MT5 itself doesn't
-track that.
+**The broker is the source of truth.** Every cycle compares local state with the live orders, so a crash or restart does not lose track of positions.
 
-**Refill behavior:** when a filled position hits its profit target and
-closes, the vacated level is refilled at the **same price**, not re-anchored
-to current price. This matches the observed bot (its ladder holds fixed
-absolute prices) and avoids the grid "chasing" price in a trend.
+## Default settings
 
-## Setup
+| Setting | Value |
+| :-- | :-- |
+| Distance between levels | $1.36 |
+| Levels per side | 30 |
+| Lot per tier of 10 | 0.01, 0.03, 0.09 |
+| Profit target per position | $1.00 |
+
+Change them in [`config.yaml`](config.yaml).
+
+## Quick start
+
+Needs Windows with a MetaTrader 5 terminal. The tests run anywhere.
 
 ```bash
 pip install -r requirements.txt
-cp config.example.yaml config.yaml   # edit grid parameters
-cp .env.example .env                  # fill in MT5 login/password/server
+python -m pytest -q
 python main.py --config config.yaml
 ```
 
-## Running tests
+Set `MT5_LOGIN`, `MT5_PASSWORD` and `MT5_SERVER` as environment variables. `MT5_TERMINAL_PATH` is optional.
 
-```bash
-pytest tests/ -v
-```
+## Project layout
 
-All 37 tests run without a live MT5 terminal, using `FakeMT5Client`.
+| Path | What it does |
+| :-- | :-- |
+| `src/domain/` | Pure rules: spacing, lot size, level state |
+| `src/application/` | Grid engine and reconciler |
+| `src/infrastructure/` | MT5 client, order mapping, SQLite store |
+| `tests/` | Runs against an in-memory fake broker |
 
-## Next steps (not yet built)
+## Next version
 
-- Startup smoke test against a demo account before any live deployment
-- V2 (Design C): ATR-based spacing, capped lot tiers, basket-level equity stop
-- Structured metrics/alerting (current logging is file + console only)
+Spacing that adapts to volatility, capped lot tiers and a stop loss for the whole grid.
+
+## Disclaimer
+
+Research and educational code, not financial advice. Trading can lose money. Use a demo account.
+
+---
+
+Built by [Filopater Hany](https://github.com/FiloHany) · [LinkedIn](https://linkedin.com/in/filo-hany)
